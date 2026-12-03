@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -35,6 +35,14 @@ const BEDROOM_OPTIONS: { label: string; value: number | null }[] = [
   { label: "5+", value: 5 },
 ];
 
+function parsePriceInput(raw: string): number | null {
+  const cleaned = raw.trim().replace(/,/g, "");
+  if (!cleaned) return null;
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export default function Search() {
   const router = useRouter();
   const { openFilters } = useLocalSearchParams<{ openFilters?: string }>();
@@ -65,6 +73,9 @@ export default function Search() {
     maxPrice !== null ? String(maxPrice) : ""
   );
 
+  // Tracks the latest active request across both debounced filter changes and Retry
+  const requestIdRef = useRef(0);
+
   // Open filter modal automatically if navigated with ?openFilters=true
   useEffect(() => {
     if (openFilters === "true") {
@@ -82,80 +93,80 @@ export default function Search() {
   const hasActiveFilters =
     type !== "all" || bedrooms !== null || minPrice !== null || maxPrice !== null;
 
-  const fetchFilteredProperties = useCallback(
-    async (isCancelled?: () => boolean) => {
-      setLoading(true);
-      setError(null);
+  const fetchFilteredProperties = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
 
-      let query = supabase
-        .from("properties")
-        .select("*")
-        .order("created_at", { ascending: false });
+    let query = supabase
+      .from("properties")
+      .select("*")
+      .order("created_at", { ascending: false });
 
-      const trimmedSearch = search.trim();
-      if (trimmedSearch) {
-        query = query.or(
-          `title.ilike.%${trimmedSearch}%,city.
-          ilike.%${trimmedSearch}%,address.
-          ilike.%${trimmedSearch}%`
-        );
-      }
+    const trimmedSearch = search.trim();
+    if (trimmedSearch) {
+      const escapedSearch = trimmedSearch
+        .replace(/\\/g, "\\\\")
+        .replace(/"/g, '\\"');
+      const pattern = `"%${escapedSearch}%"`;
+      const orFilter = [
+        `title.ilike.${pattern}`,
+        `city.ilike.${pattern}`,
+        `address.ilike.${pattern}`,
+      ].join(",");
+      query = query.or(orFilter);
+    }
 
-      if (type && type !== "all") {
-        query = query.eq("type", type);
-      }
+    if (type && type !== "all") {
+      query = query.eq("type", type);
+    }
 
-      if (bedrooms !== null) {
-        query = query.gte("bedrooms", bedrooms);
-      }
+    if (bedrooms !== null) {
+      query = query.gte("bedrooms", bedrooms);
+    }
 
-      if (minPrice !== null) {
-        query = query.gte("price", minPrice);
-      }
+    if (minPrice !== null) {
+      query = query.gte("price", minPrice);
+    }
 
-      if (maxPrice !== null) {
-        query = query.lte("price", maxPrice);
-      }
+    if (maxPrice !== null) {
+      query = query.lte("price", maxPrice);
+    }
 
-      const { data, error: fetchError } = await query;
+    const { data, error: fetchError } = await query;
 
-      if (isCancelled?.()) return;
+    // Discard stale responses if a newer filter change or Retry has started
+    if (requestId !== requestIdRef.current) return;
 
-      if (fetchError) {
-        setError("Failed to load properties. Please try again.");
-        setLoading(false);
-        return;
-      }
-
-      setProperties(data ?? []);
+    if (fetchError) {
+      setError("Failed to load properties. Please try again.");
       setLoading(false);
-    },
-    [search, type, bedrooms, minPrice, maxPrice]
-  );
+      return;
+    }
 
-  // Debounce search typing slightly while applying filter changes cleanly
+    setProperties(data ?? []);
+    setLoading(false);
+  }, [search, type, bedrooms, minPrice, maxPrice]);
+
+  // Debounce search typing while invalidating any in-flight request on filter changes
   useEffect(() => {
-    let cancelled = false;
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+
     const timer = setTimeout(() => {
-      fetchFilteredProperties(() => cancelled);
+      if (requestId === requestIdRef.current) {
+        fetchFilteredProperties();
+      }
     }, 250);
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
   }, [fetchFilteredProperties]);
 
   const handleApplyFilters = () => {
-    const parsedMin = minPriceInput.trim()
-      ? Number(minPriceInput.replace(/[^0-9]/g, ""))
-      : null;
-    const parsedMax = maxPriceInput.trim()
-      ? Number(maxPriceInput.replace(/[^0-9]/g, ""))
-      : null;
-
-    setMinPrice(parsedMin && !Number.isNaN(parsedMin) ? parsedMin : null);
-    setMaxPrice(parsedMax && !Number.isNaN(parsedMax) ? parsedMax : null);
+    setMinPrice(parsePriceInput(minPriceInput));
+    setMaxPrice(parsePriceInput(maxPriceInput));
     setFilterModalVisible(false);
   };
 
@@ -249,7 +260,7 @@ export default function Search() {
           <View className="mx-5 mb-4 bg-red-50 border border-red-200 rounded-2xl p-4 items-center">
             <Text className="text-red-600 text-sm mb-2">{error}</Text>
             <TouchableOpacity
-              onPress={() => fetchFilteredProperties()}
+              onPress={fetchFilteredProperties}
               className="bg-blue-600 px-4 py-2 rounded-xl"
             >
               <Text className="text-white text-xs font-semibold">Retry</Text>
@@ -279,7 +290,9 @@ export default function Search() {
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => <PropertyCard property={item} />}
+          renderItem={({ item }) => (
+            <PropertyCard property={item} showSave={false} />
+          )}
           ListEmptyComponent={
             loading ? (
               <ActivityIndicator size="small" color="#2563EB" className="py-16" />
