@@ -168,11 +168,11 @@ export default function HomeScreen() {
               <PropertyCard property={item} />
             </View>
           )}
-          // Display a loading spinner while fetching, or an empty state message when no data is returned
+          // Display a loading spinner while fetching
           ListEmptyComponent={
             Loading ? (
               <ActivityIndicator size="small" color="#2563EB" className="py-10" />
-            ) : error ? null : (
+            ) : error ? undefined : (
               <View className="items-center py-10">
                 <Text className="text-gray-400">No Properties found</Text>
               </View>
