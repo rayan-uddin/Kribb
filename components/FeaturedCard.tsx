@@ -19,16 +19,23 @@ export default function FeaturedCard({ property }: { property: Property }) {
         shadowOpacity: 0.08,
         shadowRadius: 8,
         elevation: 3,
-        opacity: property.is_sold ? 0.4 : 1
+        opacity: property.is_sold ? 0.4 : 1,
       }}
       // What happens when clicked on button
       onPress={() => router.push(`/(root)/property/${property.id}`)}
     >
-      <Image
-        source={{ uri: property.images?.[0] }}
-        className="w-full h-44"
-        resizeMode="cover"
-      />
+      {/* PROPERTY IMAGE OR FALLBACK PLACEHOLDER */}
+      {property.images?.[0] ? (
+        <Image
+          source={{ uri: property.images[0] }}
+          className="w-full h-44"
+          resizeMode="cover"
+        />
+      ) : (
+        <View className="w-full h-44 bg-gray-200 items-center justify-center">
+          <Ionicons name="home-outline" size={32} color="#9CA3AF" />
+        </View>
+      )}
 
       {/* PROPERTY TYPE ON TOP LEFT */}
       <View className='absolute top-3 left-3 bg-white/90 px-3 py-1 rounded-full'>
@@ -47,7 +54,7 @@ export default function FeaturedCard({ property }: { property: Property }) {
       {/* PROPERTY TITLE */}
       <View className='p-2'>
         <Text
-          className='text-base font-bold text-grey-800 mb-1'
+          className='text-base font-bold text-gray-800 mb-1'
           numberOfLines={1}
         >
           {property.title}
@@ -56,9 +63,10 @@ export default function FeaturedCard({ property }: { property: Property }) {
 
       {/* Location of Property */}
       <View className='flex-row items-center gap-1 px-2 mb-2'>
-        <Ionicons name='location-sharp' size={12} color={"#6B7280"}>
+        <Ionicons name='location-sharp' size={12} color={"#6B7280"} />
+        <Text className='text-xs text-gray-500 flex-1' numberOfLines={1}>
           {property.address}, {property.city}
-        </Ionicons>
+        </Text>
       </View>
 
       {/* Price, Bedrooms, and Bathrooms */}
@@ -71,12 +79,12 @@ export default function FeaturedCard({ property }: { property: Property }) {
         <View className='flex-row items-center gap-3'>
           <View className='flex-row items-center gap-1'>
             <Ionicons name='bed-outline' size={13} color='#6B7280' />
-            <Text className='text-xs text-grey-500'>{property.bedrooms}</Text>
+            <Text className='text-xs text-gray-500'>{property.bedrooms}</Text>
           </View>
 
           <View className='flex-row items-center gap-1'>
             <Ionicons name='water-outline' size={13} color='#6B7280' />
-            <Text className='text-xs text-grey-500'>{property.bathrooms}</Text>
+            <Text className='text-xs text-gray-500'>{property.bathrooms}</Text>
           </View>
         </View>
       </View>

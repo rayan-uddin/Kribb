@@ -14,46 +14,65 @@ export default function HomeScreen() {
   const { user } = useUser();
   const router = useRouter();
 
-  // State to store featured properties, recommended properties, and loading state
+  // State to store featured properties, recommended properties, loading, and fetch errors
   const [Featured, setFeatured] = useState<Property[]>([]);
   const [Recommended, setRecommended] = useState<Property[]>([]);
   const [Loading, setLoading] = useState(true);
-
-  // console.log(Featured, Recommended);
+  const [error, setError] = useState<string | null>(null);
 
   // Fetch both featured and recommended properties from Supabase
-  const fetchproperties = async () => {
+  const fetchproperties = useCallback(async (isCancelled?: () => boolean) => {
     setLoading(true);
+    setError(null);
 
-    // Fetch only properties marked as featured, sorted by newest first
-    const { data: featuredData } = await supabase
-      .from("properties")
-      .select("*")
-      .eq("is_featured", true)
-      .order("created_at", { ascending: false });
+    const [
+      { data: featuredData, error: featuredError },
+      { data: recommendedData, error: recommendedError },
+    ] = await Promise.all([
+      // Fetch only properties marked as featured, sorted by newest first
+      supabase
+        .from("properties")
+        .select("*")
+        .eq("is_featured", true)
+        .order("created_at", { ascending: false }),
 
-    // Fetch all properties for the recommended list, sorted by newest first
-    const { data: recommendedData } = await supabase
-      .from("properties")
-      .select("*")
-      .order("created_at", { ascending: false });
+      // Fetch all properties for the recommended list, sorted by newest first
+      supabase
+        .from("properties")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
 
-    // Update state with fetched results (defaulting to an empty array if null)
+    if (isCancelled?.()) return;
+
+    // Preserve previously loaded listings if either query fails
+    if (featuredError || recommendedError) {
+      setError("Failed to load properties. Please try again.");
+      setLoading(false);
+      return;
+    }
+
+    // Update state only when both queries succeed
     setFeatured(featuredData ?? []);
     setRecommended(recommendedData ?? []);
     setLoading(false);
-  };
+  }, []);
 
   // Re-fetch properties whenever the Home screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      fetchproperties();
-    }, [])
+      let cancelled = false;
+      fetchproperties(() => cancelled);
+
+      return () => {
+        cancelled = true;
+      };
+    }, [fetchproperties])
   );
 
   return (
     <SafeAreaView className="bg-gray-50 flex-1">
-      <View>
+      <View className="flex-1">
         {/* Main vertical FlatList for Recommended properties */}
         <FlatList
           // Pass an empty array while loading so ListEmptyComponent displays the spinner
@@ -105,6 +124,19 @@ export default function HomeScreen() {
                 </TouchableOpacity>
               </TouchableOpacity>
 
+              {/* Error Banner with Retry */}
+              {error && (
+                <View className="mx-5 mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 items-center">
+                  <Text className="text-red-600 text-sm mb-2">{error}</Text>
+                  <TouchableOpacity
+                    onPress={() => fetchproperties()}
+                    className="bg-blue-600 px-4 py-2 rounded-xl"
+                  >
+                    <Text className="text-white text-xs font-semibold">Retry</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {/* Featured Collection: Horizontal scrollable list of featured properties */}
               <View className="mb-6 ">
                 <Text className="text-grey-900 text-lg font-bold px-6 mb-4">
@@ -133,14 +165,14 @@ export default function HomeScreen() {
           // Render each recommended property item
           renderItem={({ item }) => (
             <View className="px-5">
-              <PropertyCard property={item}/>
+              <PropertyCard property={item} />
             </View>
           )}
           // Display a loading spinner while fetching, or an empty state message when no data is returned
           ListEmptyComponent={
             Loading ? (
               <ActivityIndicator size="small" color="#2563EB" className="py-10" />
-            ) : (
+            ) : error ? null : (
               <View className="items-center py-10">
                 <Text className="text-gray-400">No Properties found</Text>
               </View>
